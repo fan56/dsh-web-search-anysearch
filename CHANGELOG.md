@@ -10,6 +10,12 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - **Dev closure re-pinned to `0.2.2-rc.2`** (`dsh-web` / `dsh-credentials` / `dsh-launch-environment` / `dsh-llm` devDependencies `0.2.2-rc.1` → `0.2.2-rc.2`; `package-lock.json` regenerated against registry.npmjs.org). The dev-only `@deepseek-ai/cordis` (`4.1.0`) and `@deepseek-ai/schemastery` (`3.19.0`) pins already match what the rc.2 closure ships (`~4.1.0` / `~3.19.0`) — zero action there. Peer floors stay `>= 0.2.0-rc.2` — the host preflight satisfies with `includePrerelease`, so the floor already matches the new rc. The CI host-resolution step already resolves the newest of the `latest`/`next` dist-tags with the prerelease-aware comparator (release.yml has no host step; no workflow change this wave). Mechanical dependency ride, no source changes. Re-verified against the scratch 0.2.2-rc.2 host closure (the same shape CI builds): tsc check clean, 51 tests pass / 0 fail, boot smoke PASS on the real host (composed, 25s boot window survived, removal restored the stock tree).
 
+## 0.9.2 (2026-12-15)
+
+### Changed
+- **0.3.0-rc.2 wave**: devDependencies exact pins `0.3.0-rc.1` -> `0.3.0-rc.2`; peer ranges unchanged; CI/release host pins and canary PIN moved to `0.3.0-rc.2`; lockfile regenerated from origin/main for the rc.2 closure. Zero runtime/code changes.
+
+
 ## 0.8.1 (2026-10-26)
 
 ### Fixed

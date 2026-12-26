@@ -10,7 +10,7 @@
     "search",
     "anysearch"
   ],
-  "license": "Apache-2.0",
+  "license": "SEE LICENSE IN LICENSE",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/fan56/dsh-web-search-anysearch.git"
@@ -34,7 +34,9 @@
     "cordis.patch.yml",
     "icon.svg",
     "locale/*.json",
-    "detail"
+    "detail",
+    "LICENSE",
+    "NOTICE"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json && node scripts/build-client.mjs",

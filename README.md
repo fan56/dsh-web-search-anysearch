@@ -6,7 +6,6 @@
   **Web search for [dsh](https://github.com/deepseek-ai/deepseek-harness) via [AnySearch](https://anysearch.com) — install, restart, and `web_search` runs on AnySearch. No key needed to start.**
 
   [![npm version](https://img.shields.io/npm/v/@aiwayds/dsh-web-search-anysearch.svg?label=npm)](https://www.npmjs.com/package/@aiwayds/dsh-web-search-anysearch)
-  [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](https://github.com/fan56/dsh-web-search-anysearch/blob/main/LICENSE)
   [![requires dsh](https://img.shields.io/badge/dsh-%3E%3D0.3.0--rc.1-2A7BFF.svg)](https://github.com/deepseek-ai/deepseek-harness)
 
   [English](README.md) | [简体中文](README.zh.md)
@@ -61,4 +60,4 @@ Local development: `dsh plugin --profile <name> add link:/path/to/dsh-web-search
 
 ---
 
-*License: Apache-2.0. Author fan56.*
+Licensed under the [Apache 2.0-NC License](./LICENSE) (identifier: LicenseRef-Apache-2.0-NC; NC = No Claude, not Non-Commercial). Source-available, not OSI-approved open source. The license text comes from [try-works/apachenc](https://github.com/try-works/apachenc) with its optional automated-agent notice removed. Copyright 2026 fan56.

@@ -1,6 +1,6 @@
 {
   "name": "@aiwayds/dsh-web-search-anysearch",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "AnySearch web search for dsh: zero-config, citeable sources.",
   "keywords": [
     "dsh",
@@ -69,6 +69,7 @@
       "inject": [
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-api-remotes"
       ]
     }

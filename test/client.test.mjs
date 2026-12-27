@@ -102,8 +102,16 @@ async function boot(options = {}) {
         set: async (ref, value) => options.credentials.set?.(ref, value),
         unset: async (ref) => options.credentials.unset?.(ref),
       }
+  const injectListeners = []
   const ctx = {
     effect: (callback) => { record.cleanup = callback() },
+    get: (name) => (name === 'configForms' ? options.configForms : undefined),
+    inject: (deps, callback) => {
+      if (Array.isArray(deps) && deps.includes('configForms')) {
+        injectListeners.push(callback)
+        if (options.configForms !== undefined) callback({ configForms: options.configForms })
+      }
+    },
     locale: {
       bind: (namespace) => (key) => `${namespace}.${key}`,
       register: (namespace, dictionaries) => {
@@ -134,7 +142,11 @@ async function boot(options = {}) {
     throw new Error(`unexpected require: ${specifier}`)
   })
   client.apply(ctx)
-  return { client, record }
+  const provideConfigForms = (configForms) => {
+    options.configForms = configForms
+    for (const listener of injectListeners) listener({ configForms })
+  }
+  return { client, record, provideConfigForms }
 }
 
 /** The credentials namespace replies for a deployment that serves one, per requested reference. */
@@ -225,6 +237,7 @@ test('manifest declares the Client half and the shipped paths it resolves', () =
   assert.equal(packageJson.dsh.client.platform, 'web')
   assert.ok(packageJson.dsh.client.inject.includes('@deepseek-ai/dsh-client-locale'), 'ctx.locale')
   assert.ok(packageJson.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-plugin-manager'), 'plugins.row.config')
+  assert.ok(packageJson.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-settings'), 'configForms')
   assert.ok(packageJson.dsh.client.inject.includes('@deepseek-ai/dsh-api-remotes'), 'remote.credentials')
   assert.equal(packageJson.exports['./client'], './lib/client.js')
   assert.equal(packageJson.exports['.'].default, './lib/index.js')
@@ -244,14 +257,23 @@ test('the client fallback reference is the default the host schema resolves', ()
   assert.equal(HostConfig({}).apiKeyEnv.get(), API_KEY_REF)
 })
 
-test('row page is claimed on this package own row, with both dictionaries', async () => {
+test('row page and bundle settings tab are claimed on this package, with both dictionaries', async () => {
   const { record } = await boot({ states: [] })
-  assert.deepEqual(record.injected, ['plugins.row.config'], 'registration must survive the slot being declared later')
-  assert.equal(record.registrations.length, 1)
+  assert.deepEqual(
+    record.injected,
+    ['plugins.row.config', 'plugins.bundle.config'],
+    'registration must survive the slots being declared later',
+  )
+  assert.equal(record.registrations.length, 2)
   assert.equal(record.registrations[0].registration.name, 'plugins.row.config')
   assert.equal(record.registrations[0].registration.key, ROW_KEY)
   assert.equal(record.registrations[0].registration.locale, NS)
   assert.equal(typeof record.registrations[0].component, 'function')
+  assert.equal(record.registrations[1].registration.name, 'plugins.bundle.config')
+  assert.equal(record.registrations[1].registration.key, PACKAGE)
+  assert.equal(record.registrations[1].registration.locale, NS)
+  assert.equal(typeof record.registrations[1].component, 'function')
+  assert.equal(record.registrations[1].component, record.registrations[0].component)
   assert.equal(record.namespace, NS)
   assert.deepEqual(
     Object.keys(record.dictionaries.zh).sort(),
@@ -658,4 +680,118 @@ test('a host that stops serving the primitives id degrades to the uiUnavailable 
     clearKey: async () => {},
   })
   assert.equal(oneLiner, summary.record.dictionaries.zh.summary, 'summary stays the one-liner')
+})
+
+test('bundle config tab reads apiKeyEnv from configForms when props.form is absent, and falls back to default', async () => {
+  const credential = { loaded: true, configured: true, writable: true, error: '' }
+  const makeT = (dictionaries) => (key, params) => {
+    const template = dictionaries.zh[key] ?? `!!missing:${key}`
+    return params === undefined
+      ? template
+      : template.replace(/\{(\w+)\}/g, (match, name) => name in params ? String(params[name]) : match)
+  }
+
+  // Case 1: configForms present with a custom apiKeyEnv, props.form omitted.
+  let snapshot = { value: { apiKeyEnv: 'ANYSEARCH_BUNDLE' } }
+  const listeners = new Set()
+  const configForms = {
+    get: (id) => {
+      assert.equal(id, ROW_ID)
+      return {
+        getSnapshot: () => snapshot,
+        subscribe: (listener) => {
+          listeners.add(listener)
+          return () => { listeners.delete(listener) }
+        },
+      }
+    },
+  }
+  const hooks = { cleanups: [], sets: [] }
+  const present = await boot({
+    hooks,
+    configForms,
+    states: [{ ref: 'ANYSEARCH_BUNDLE', text: 'as_sk_bundle' }, credential, 'idle', '', false, 0],
+  })
+  const bundleReg = present.record.registrations[1]
+  const face = bundleReg.registration.inject()
+  const refs = { describe: [], set: [] }
+  const tree = bundleReg.component({
+    view: 'page',
+    ...face,
+    t: makeT(present.record.dictionaries),
+    describe: async (ref) => { refs.describe.push(ref); return credential },
+    setKey: async (ref, value) => { refs.set.push([ref, value]) },
+    clearKey: async () => {},
+  })
+  const el = form(tree)
+  const field = childrenOf(el).find((child) => child !== null && child.type === 'SettingsSecretField')
+  assert.equal(field.props.hint, present.record.dictionaries.zh.apiKeyHint.replace('{ref}', 'ANYSEARCH_BUNDLE'))
+  assert.deepEqual(refs.describe, ['ANYSEARCH_BUNDLE'])
+  el.props.onSave()
+  assert.deepEqual(refs.set, [['ANYSEARCH_BUNDLE', 'as_sk_bundle']])
+
+  // Live update notification bumps the version state slot (slot 5) to trigger re-render.
+  snapshot = { value: { apiKeyEnv: 'ANYSEARCH_UPDATED' } }
+  for (const listener of listeners) listener()
+  assert.ok(hooks.sets.some(([slot]) => slot === 5), 'configForms updates must trigger a re-render')
+  assert.equal(face.readForm().state.value.apiKeyEnv, 'ANYSEARCH_UPDATED')
+
+  // Cleanup unsubscribes the component listener.
+  for (const cleanup of hooks.cleanups) cleanup()
+
+  // Case 2: props.form takes precedence over configForms when both are provided.
+  const overrideBoot = await boot({
+    configForms,
+    states: [{ ref: 'ANYSEARCH_ROW', text: '' }, credential, 'idle', '', false, 0],
+  })
+  const overrideReg = overrideBoot.record.registrations[1]
+  const overrideFace = overrideReg.registration.inject()
+  const overridden = overrideReg.component({
+    view: 'page',
+    form: { state: { value: { apiKeyEnv: 'ANYSEARCH_ROW' } } },
+    ...overrideFace,
+    t: makeT(overrideBoot.record.dictionaries),
+    describe: async () => credential,
+    setKey: async () => {},
+    clearKey: async () => {},
+  })
+  const overriddenField = childrenOf(form(overridden)).find((child) => child !== null && child.type === 'SettingsSecretField')
+  assert.equal(overriddenField.props.hint, overrideBoot.record.dictionaries.zh.apiKeyHint.replace('{ref}', 'ANYSEARCH_ROW'))
+
+  // Case 3: configForms absent -> falls back to default, and lazy activation notifies subscribers.
+  const lazyHooks = { cleanups: [], sets: [] }
+  const absent = await boot({
+    hooks: lazyHooks,
+    states: [{ ref: API_KEY_REF, text: '' }, credential, 'idle', '', false, 0],
+  })
+  const lazyReg = absent.record.registrations[1]
+  const lazyFace = lazyReg.registration.inject()
+  const lazyRefs = []
+  const fallbackTree = lazyReg.component({
+    view: 'page',
+    ...lazyFace,
+    t: makeT(absent.record.dictionaries),
+    describe: async (ref) => { lazyRefs.push(ref); return credential },
+    setKey: async () => {},
+    clearKey: async () => {},
+  })
+  const fallbackField = childrenOf(form(fallbackTree)).find((child) => child !== null && child.type === 'SettingsSecretField')
+  assert.equal(fallbackField.props.hint, absent.record.dictionaries.zh.apiKeyHint.replace('{ref}', API_KEY_REF))
+  assert.deepEqual(lazyRefs, [API_KEY_REF])
+
+  const lateListeners = new Set()
+  absent.provideConfigForms({
+    get: (id) => (id === ROW_ID
+      ? {
+          getSnapshot: () => ({ value: { apiKeyEnv: 'ANYSEARCH_LATE' } }),
+          subscribe: (listener) => {
+            lateListeners.add(listener)
+            return () => { lateListeners.delete(listener) }
+          },
+        }
+      : undefined),
+  })
+  assert.equal(lazyFace.readForm().state.value.apiKeyEnv, 'ANYSEARCH_LATE')
+  assert.ok(lazyHooks.sets.some(([slot]) => slot === 5), 'late configForms binding must trigger a re-render')
+  assert.equal(lateListeners.size, 1, 'master listener attaches on late activation')
 })

@@ -3,15 +3,19 @@
  *
  * The provider is a Host-plane plugin; the one thing a browser can add for it is
  * the API-key row on the plugin's own page in the Plugins section. DSH gives a
- * bundle row a "Configure" control only while some Client half claims the keyed
- * `plugins.row.config` slot under `<package name>#<row id>`, so this file claims
- * this package's own row — the id `cordis.patch.yml` declares.
+ * bundle row a "Configure" control while some Client half claims the keyed
+ * `plugins.row.config` slot under `<package name>#<row id>`, and renders the
+ * bundle detail page's Settings tab while some Client half claims
+ * `plugins.bundle.config` under `<package name>`. This file claims both for
+ * this package — using the id `cordis.patch.yml` declares.
  *
  * The key never enters a configuration file: it is written through the official
  * `ctx.remote.credentials` namespace into the Host's managed credentials
  * document. The reference is the entry's own `apiKeyEnv` — the volatile config
- * value the Plugins page hands this row — falling back to the provider's
- * documented default (`ANYSEARCH_API_KEY`) only when the owner delivers no form.
+ * value delivered as `props.form` on `plugins.row.config`, or read lazily from
+ * `configForms` on `plugins.bundle.config` (where `props.form` is omitted) —
+ * falling back to the provider's documented default (`ANYSEARCH_API_KEY`) only
+ * when neither supplies a usable name.
  * The provider re-resolves that reference on every search, so a saved (or
  * cleared) key applies to the next search with no restart, and re-pointing
  * `apiKeyEnv` moves the row and the provider together instead of splitting them.
@@ -82,9 +86,22 @@ void (function anysearchApiKeyRow() {
     unset(ref: string): Promise<RemoteResult<unknown>>
   }
 
+  /** The slice of `configForms.get(entryId)` this page reads. */
+  interface ConfigFormLike {
+    getSnapshot?(): ConfigPageForm['state'] | undefined
+    subscribe?(listener: () => void): (() => void) | void
+  }
+
+  /** The slice of the `configForms` service this page uses. */
+  interface ConfigFormsService {
+    get?(entryId: string): ConfigFormLike | undefined
+  }
+
   /** The slice of the Client context this page uses. */
   interface ClientContext {
     effect(callback: () => (() => void) | void, label?: string): void
+    get?(name: string): unknown
+    inject?(deps: string[], callback: (ctx: Record<string, unknown>) => (() => void) | void): unknown
     locale: {
       bind(ns: string): (key: string, params?: Record<string, unknown>) => string
       register(ns: string, dictionaries: { zh: Record<string, string>; en: Record<string, string> }): () => void
@@ -105,6 +122,10 @@ void (function anysearchApiKeyRow() {
     view: 'summary' | 'page'
     /** The row's own configuration, delivered while the entry's settings form is served. */
     form?: ConfigPageForm | undefined
+    /** Read the latest lazily bound `configForms` snapshot when `props.form` is omitted. */
+    readForm?(): ConfigPageForm | undefined
+    /** Subscribe to lazy binding and updates of the `configForms` snapshot. */
+    subscribeForm?(listener: () => void): () => void
     t(key: string, params?: Record<string, unknown>): string
     describe(ref: string): Promise<CredentialState>
     setKey(ref: string, value: string): Promise<void>
@@ -226,6 +247,17 @@ void (function anysearchApiKeyRow() {
     return name.length > 0 ? name : DEFAULT_API_KEY_REF
   }
 
+  /** Look up this plugin's form handle on a `configForms` service, if present. */
+  function readConfigForm(forms: unknown): ConfigFormLike | undefined {
+    const service = forms as ConfigFormsService | undefined
+    if (service === undefined || typeof service.get !== 'function') return undefined
+    try {
+      return service.get(ROW_ID)
+    } catch {
+      return undefined
+    }
+  }
+
   /** Resolve the credentials namespace, or fail with something a reader can act on. */
   function credentialsSeam(ctx: ClientContext): CredentialsSeam {
     const seam = ctx.remote === undefined ? undefined : ctx.remote.credentials
@@ -295,9 +327,13 @@ void (function anysearchApiKeyRow() {
       /** The row's configuration page: one write-only key field, plus the clear that removes it. */
       function ApiKeyCard(props: CardProps) {
         const t = props.t
+        // Prefer `props.form` (supplied by `plugins.row.config`); fall back to
+        // the lazily bound `configForms` snapshot (`plugins.bundle.config` always
+        // omits `props.form`), and finally to `DEFAULT_API_KEY_REF`.
+        const effectiveForm = props.form !== undefined ? props.form : props.readForm?.()
         // The reference the provider resolves for this entry. It comes from the
         // row's configuration, so re-pointing `apiKeyEnv` moves this page with it.
-        const ref = credentialRefOf(props.form)
+        const ref = credentialRefOf(effectiveForm)
         const [draft, setDraft] = useState<Draft>({ ref, text: '' })
         const [credential, setCredential] = useState<{
           loaded: boolean
@@ -308,6 +344,9 @@ void (function anysearchApiKeyRow() {
         const [phase, setPhase] = useState<Phase>('idle')
         const [failure, setFailure] = useState('')
         const [confirming, setConfirming] = useState(false)
+        // Kept after slots 0..4 so existing hook-slot order stays intact.
+        const [, setFormVersion] = useState(0)
+        const formVersionRef = useRef(0)
         const alive = useRef(true)
         /**
          * The reference currently in force, readable from a closure that captured
@@ -375,6 +414,17 @@ void (function anysearchApiKeyRow() {
             cancelled = true
           }
         }, [load])
+
+        useEffect(() => {
+          // Only subscribe to `configForms` when the owner omits `props.form`
+          // (`plugins.bundle.config`). Kept after the read effect so cleanup
+          // ordering for `props.form` callers stays unchanged.
+          if (props.form !== undefined || props.subscribeForm === undefined) return
+          return props.subscribeForm(() => {
+            formVersionRef.current += 1
+            setFormVersion(formVersionRef.current)
+          })
+        }, [props.form, props.subscribeForm])
 
         /** Run one credential action, then re-read the state it changed. */
         const settle = useCallback(
@@ -594,6 +644,46 @@ void (function anysearchApiKeyRow() {
       function apply(ctx: ClientContext): void {
         const t = ctx.locale.bind(NS)
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), `${PACKAGE}: dictionaries`)
+        // Bind `configForms` lazily so this plugin keeps activating cleanly even
+        // when the service mounts later (or is absent in older hosts).
+        let formSource: ConfigFormLike | undefined
+        let sourceUnsub: (() => void) | undefined
+        const formListeners = new Set<() => void>()
+        const notifyFormListeners = () => {
+          for (const listener of formListeners) {
+            try {
+              listener()
+            } catch {
+              // One listener error must not stop remaining subscribers.
+            }
+          }
+        }
+        const setFormSource = (next: ConfigFormLike | undefined) => {
+          if (next === formSource) return
+          if (typeof sourceUnsub === 'function') {
+            sourceUnsub()
+            sourceUnsub = undefined
+          }
+          formSource = next
+          if (typeof formSource?.subscribe === 'function') {
+            const maybeUnsub = formSource.subscribe(notifyFormListeners)
+            if (typeof maybeUnsub === 'function') sourceUnsub = maybeUnsub
+          }
+          notifyFormListeners()
+        }
+        const initialForms = typeof ctx.get === 'function' ? ctx.get('configForms') : undefined
+        setFormSource(readConfigForm(initialForms))
+        ctx.effect(() => () => {
+          setFormSource(undefined)
+          formListeners.clear()
+        }, `${PACKAGE}: configForms`)
+        ctx.inject?.(['configForms'], (formsCtx) => {
+          const next = readConfigForm(formsCtx.configForms)
+          setFormSource(next)
+          return () => {
+            if (formSource === next) setFormSource(undefined)
+          }
+        })
         const actions = {
           t,
           describe: (ref: string) => readCredential(ctx, ref),
@@ -603,14 +693,36 @@ void (function anysearchApiKeyRow() {
           clearKey: async (ref: string) => {
             unwrap(await credentialsSeam(ctx).unset(ref), 'credentials.unset')
           },
+          readForm: (): ConfigPageForm | undefined => {
+            if (typeof formSource?.getSnapshot !== 'function') return undefined
+            const state = formSource.getSnapshot()
+            return state === undefined ? undefined : { state }
+          },
+          subscribeForm: (listener: () => void): (() => void) => {
+            formListeners.add(listener)
+            return () => {
+              formListeners.delete(listener)
+            }
+          },
         }
         // `slots.inject` rather than a bare `register`: the Plugins page declares
-        // `plugins.row.config` when it mounts, which can follow this activation.
+        // these slots when it mounts, which can follow this activation.
         ctx.slots.inject('plugins.row.config', () =>
           ctx.slots.register(
             {
               name: 'plugins.row.config',
               key: ROW_KEY,
+              locale: NS,
+              inject: () => actions,
+            },
+            ApiKeyCard,
+          ),
+        )
+        ctx.slots.inject('plugins.bundle.config', () =>
+          ctx.slots.register(
+            {
+              name: 'plugins.bundle.config',
+              key: PACKAGE,
               locale: NS,
               inject: () => actions,
             },

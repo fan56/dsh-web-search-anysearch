@@ -580,11 +580,11 @@ void (function anysearchApiKeyRow() {
       }
 
       /**
-       * Required Client services. `remote` and `remote.credentials` must be
+       * Required Client services. `remote` and `remote:credentials` must be
        * declared: reading `ctx.remote` without them throws, and this page has
        * nothing to show if that happens.
        */
-      const inject = ['slots', 'locale', 'remote', 'remote.credentials']
+      const inject = ['slots', 'locale', 'remote', 'remote:credentials']
 
       /**
        * Register the row page and the copy it renders. Every credential action

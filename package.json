@@ -1,6 +1,6 @@
 {
   "name": "@aiwayds/dsh-web-search-anysearch",
-  "version": "0.9.2",
+  "version": "0.10.0",
   "description": "AnySearch web search for dsh: zero-config, citeable sources.",
   "keywords": [
     "dsh",
@@ -43,22 +43,22 @@
     "smoke": "node scripts/smoke-boot.mjs"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.2.0",
-    "@deepseek-ai/schemastery": "^3.20.0",
-    "@deepseek-ai/dsh-web": ">=0.3.0-rc.1 <0.4.0",
-    "@deepseek-ai/dsh-credentials": ">=0.3.0-rc.1 <0.4.0",
-    "@deepseek-ai/dsh-launch-environment": ">=0.3.0-rc.1 <0.4.0"
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/schemastery": "^3.21.0",
+    "@deepseek-ai/dsh-web": ">=0.4.0-rc.1 <0.5.0",
+    "@deepseek-ai/dsh-credentials": ">=0.4.0-rc.1 <0.5.0",
+    "@deepseek-ai/dsh-launch-environment": ">=0.4.0-rc.1 <0.5.0"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.2.0",
-    "@deepseek-ai/dsh-credentials": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-launch-environment": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-llm": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-web": "0.3.0-rc.2",
-    "@deepseek-ai/schemastery": "3.20.0",
+    "@deepseek-ai/cordis": "4.3.0",
+    "@deepseek-ai/dsh-credentials": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-launch-environment": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-llm": "0.4.0-rc.1",
+    "@deepseek-ai/dsh-web": "0.4.0-rc.1",
+    "@deepseek-ai/schemastery": "3.21.0",
     "@types/node": "^24.0.0",
     "typescript": "^5.9.0",
-    "@deepseek-ai/dsh-error": "0.3.0-rc.2"
+    "@deepseek-ai/dsh-error": "0.4.0-rc.1"
   },
   "dsh": {
     "bundle": {

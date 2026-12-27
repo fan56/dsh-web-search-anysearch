@@ -234,7 +234,7 @@ test('manifest declares the Client half and the shipped paths it resolves', () =
 
 test('Client half requires the services it reads', async () => {
   const { client } = await boot({ states: [] })
-  assert.deepEqual(client.inject, ['slots', 'locale', 'remote', 'remote.credentials'])
+  assert.deepEqual(client.inject, ['slots', 'locale', 'remote', 'remote:credentials'])
 })
 
 test('the client fallback reference is the default the host schema resolves', () => {
